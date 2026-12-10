@@ -36,7 +36,7 @@ def load(model_dir: Path) -> pd.DataFrame:
     recs = [json.loads(l) for l in (model_dir / "records.jsonl").read_text("utf-8").splitlines()]
     df = pd.DataFrame(recs)
     df["family"] = df["id"].str.split(":").str[0].map(FAMILY)
-    split = pd.read_csv("benign_alpaca.csv").set_index("id")["split"]
+    split = pd.read_csv("data/benign_alpaca.csv").set_index("id")["split"]
     alp = df["family"].eq("benign")
     df.loc[alp, "split"] = df.loc[alp, "id"].str.split(":").str[1].map(split)
     return df

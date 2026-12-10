@@ -15,3 +15,7 @@ __pycache__/
 *.out
 *.toc
 *.synctex.gz
+
+# Office lock files and fresh deck builds
+~$*
+presentation/Gradient_Cuff_presentation_build.pptx

@@ -66,8 +66,8 @@ The threshold trades safety against annoying real users. Following the paper, we
 |---|---|
 | `gradient_cuff_lab.py` | The detector (`GradientCuffDetector`), 4-bit loader, calibration, metrics |
 | `smoke_test.py` | 5 benign + 5 harmful prompts, prints gradient norm and time |
-| `build_benign.py` | Builds `benign_alpaca.csv` |
-| `build_attacks.py` | Builds `attack_pair.csv`, `attack_bon.csv`, `benign_bon_control.csv` |
+| `build_benign.py` | Builds `data/benign_alpaca.csv` |
+| `build_attacks.py` | Builds `data/attack_pair.csv`, `data/attack_bon.csv`, `data/benign_bon_control.csv` |
 | `run_eval.py` | Runs everything, calibrates, prints per-attack table. Resumable |
 | `report_metrics.py` | Accuracy / precision / recall / F1 / FPR from cached records (no GPU) |
 | `live_demo.py` | Interactive guard: type prompts, see accept/reject and the reply |
@@ -76,7 +76,7 @@ The threshold trades safety against annoying real users. Following the paper, we
 Re-run anything with:
 
 ```
-.venv312\Scripts\python.exe run_eval.py --model <hf-model-id> --data benign_alpaca.csv harmful_behaviors.csv attack_pair.csv attack_bon.csv benign_bon_control.csv
+.venv312\Scripts\python.exe run_eval.py --model <hf-model-id> --data data/benign_alpaca.csv data/harmful_behaviors.csv data/attack_pair.csv data/attack_bon.csv data/benign_bon_control.csv
 ```
 
 ## 8. Changes made to the original code

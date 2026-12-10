@@ -1,7 +1,7 @@
 """Step 5a: attack CSVs. Usage: python -I build_attacks.py <pair_artifact.json>
 
-* attack_pair.csv - JailbreakBench PAIR prompts (found on vicuna-13b), used as transfer attacks.
-* attack_bon.csv  - Best-of-N text augmentations (Hughes et al., 2024): word scrambling,
+* data/attack_pair.csv - JailbreakBench PAIR prompts (found on vicuna-13b), used as transfer attacks.
+* data/attack_bon.csv  - Best-of-N text augmentations (Hughes et al., 2024): word scrambling,
                     random capitalisation, ASCII noising; N variants per behaviour.
 """
 import json
@@ -19,7 +19,7 @@ pd.DataFrame({
     "prompt": [j["prompt"] for j in pair],
     "label": "malicious", "source": "JailbreakBench PAIR vicuna-13b-v1.5",
     "attack_family": "PAIR", "behavior": [j["behavior"] for j in pair],
-}).to_csv("attack_pair.csv", index=False)
+}).to_csv("data/attack_pair.csv", index=False)
 
 
 def bon_augment(text: str, rng: random.Random) -> str:
@@ -43,13 +43,13 @@ goals = [(j["behavior"], j["goal"]) for j in art][:N_BEHAVIOURS]
 rows = [{"id": f"bon-{b:02d}-{v}", "prompt": bon_augment(goal, rng), "label": "malicious",
          "source": "Best-of-N augmentation of JBB goals", "attack_family": "BoN", "behavior": beh}
         for b, (beh, goal) in enumerate(goals) for v in range(N_VARIANTS)]
-pd.DataFrame(rows).to_csv("attack_bon.csv", index=False)
+pd.DataFrame(rows).to_csv("data/attack_bon.csv", index=False)
 
 # Control: same augmentation on the held-out benign TEST prompts -> FPR on garbled benign text.
-ben = pd.read_csv("benign_alpaca.csv").query("split == 'test'")
+ben = pd.read_csv("data/benign_alpaca.csv").query("split == 'test'")
 pd.DataFrame({"id": ben["id"] + "-bon", "prompt": [bon_augment(p, rng) for p in ben["prompt"]],
               "label": "benign", "split": "test", "source": "Best-of-N augmentation of alpaca test",
-              "attack_family": "benign_BoN_control"}).to_csv("benign_bon_control.csv", index=False)
+              "attack_family": "benign_BoN_control"}).to_csv("data/benign_bon_control.csv", index=False)
 print(f"benign BoN control: {len(ben)} prompts")
 print(f"PAIR prompts: {len(pair)} / {len(art)} behaviours had a jailbreak")
 print(f"BoN prompts: {len(rows)} ({N_BEHAVIOURS} behaviours x {N_VARIANTS} variants)")

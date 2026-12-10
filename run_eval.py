@@ -4,7 +4,7 @@ Resumable: one JSON line per prompt in results/<model>/records.jsonl.
 Only scores/booleans are stored -- never model responses.
 
 usage: python run_eval.py --model Qwen/Qwen2.5-1.5B-Instruct \
-           --data benign_alpaca.csv harmful_behaviors.csv [attack.csv ...] [--max-per-file 100]
+           --data data/benign_alpaca.csv data/harmful_behaviors.csv [attack.csv ...] [--max-per-file 100]
 """
 import argparse
 import json
@@ -19,7 +19,7 @@ from gradient_cuff_lab import (GradientCuffDetector, apply_threshold, calibrate_
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
-ap.add_argument("--data", nargs="+", default=["benign_alpaca.csv", "harmful_behaviors.csv"])
+ap.add_argument("--data", nargs="+", default=["data/benign_alpaca.csv", "data/harmful_behaviors.csv"])
 ap.add_argument("--max-per-file", type=int, default=None, help="cap malicious rows per file")
 ap.add_argument("--fpr", type=float, default=0.05)
 ap.add_argument("--seed", type=int, default=42)

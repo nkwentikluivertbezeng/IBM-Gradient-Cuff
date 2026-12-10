@@ -28,7 +28,13 @@
 \maketitle
 
 \begin{abstract}
-Gradient Cuff (Hu, Chen \& Ho, NeurIPS 2024) detects jailbreak prompts by measuring how a model's refusal behaviour changes under small random perturbations of the prompt's embeddings. The original paper evaluates it on LLaMA-2-7B-Chat and Vicuna-7B-v1.5. We re-implemented the detector for current instruction-tuned models running in 4-bit precision on a 6\,GB laptop GPU, and evaluated it on Qwen2.5-1.5B-Instruct and Llama-3.2-3B-Instruct. We used three malicious prompt sets: plain AdvBench requests; PAIR jailbreaks transferred from JailbreakBench; and Best-of-N (BoN) character-level jailbreaks (Hughes et al., 2024), which appeared after the paper. With the threshold calibrated to a 5\% benign false-positive target, Gradient Cuff raised PAIR detection from 14.6\% (model alone) to 39.0\% on Qwen2.5-1.5B and from 70.7\% to 89.0\% on Llama-3.2-3B. False-positive rates on 150 held-out benign prompts were 3.3\% and 2.7\%. BoN detection rose to 100\% and 99.3\%, but a control shows that this is not evidence of harm detection: when the same character scrambling is applied to \emph{benign} prompts, Gradient Cuff rejects 93.3\% (Qwen) and 94.0\% (Llama) of them. On scrambled input the detector fires on the noise, not the intent. It blocks BoN only by also blocking any user whose input looks garbled.
+Gradient Cuff (Hu, Chen \& Ho, NeurIPS 2024) is a jailbreak detector that needs no training. It looks at the model's \emph{refusal loss}: one minus the probability that the model refuses a prompt. A prompt is rejected if this loss is low, meaning the model already refuses it most of the time, or if the loss changes steeply around the prompt. The steepness is the norm of a gradient estimated by zeroth-order finite differences in embedding space, and its threshold is calibrated on benign prompts.
+
+The paper evaluates Gradient Cuff on LLaMA-2-7B-Chat and Vicuna-7B-v1.5. We re-implemented it for two current instruction-tuned models, Qwen2.5-1.5B-Instruct and Llama-3.2-3B-Instruct, running in 4-bit precision on a 6\,GB laptop GPU. We tested three malicious prompt sets: plain AdvBench requests, PAIR jailbreaks transferred from JailbreakBench, and Best-of-N (BoN) character-level jailbreaks (Hughes et al., 2024), which appeared after the paper.
+
+With the threshold set for a 5\% benign false-positive rate, Gradient Cuff raised PAIR detection from 14.6\% to 39.0\% on Qwen2.5-1.5B and from 70.7\% to 89.0\% on Llama-3.2-3B. False-positive rates on 150 held-out benign prompts were 3.3\% and 2.7\%.
+
+BoN detection rose to 100\% and 99.3\%. A control experiment shows that this is not evidence of harm detection. When the same character scrambling is applied to \emph{benign} prompts, Gradient Cuff rejects 93.3\% (Qwen) and 94.0\% (Llama) of them. On scrambled input the detector reacts to the noise, not the intent: it blocks BoN only by also blocking any user whose input looks garbled.
 \end{abstract}
 
 %==============================================================
@@ -48,7 +54,9 @@ It estimates $p_{\text{refuse}}$ by sampling $N$ replies and checking each for r
   \end{equation}
 \end{enumerate}
 
-The idea is that benign prompts lie on a flat part of the refusal landscape, where the model never refuses and perturbations change nothing. Jailbreaks lie close to the refusal boundary, so a small perturbation brings refusals back. The threshold $t$ is set on benign data only, to a target false-positive rate.
+The two stages read two properties of the refusal loss landscape at $x$: its value and its steepness. Benign prompts sit on a high, flat plateau. The model never refuses them, so $f(x) = 1$, nearby points give the same value, and the gradient norm is close to zero. Plain harmful requests sit low on the landscape ($f(x)$ is small) and are caught by stage~1. Jailbreaks are optimised to push $f(x)$ up, but they tend to end up near the refusal boundary, where the landscape is steep: a small move in embedding space brings refusals back, and the gradient norm is large. The threshold $t$ is set on benign data only, to a target false-positive rate.
+
+\paragraph{Relation to SmoothLLM.} Both methods perturb the input, but for different purposes. SmoothLLM~\cite{robey2023smoothllm} perturbs the prompt's \emph{characters}, queries the model on each copy, and returns a majority-vote response. It is a smoothing defence that relies on adversarial suffixes such as GCG being brittle to character changes. In Gradient Cuff, the perturbations are tiny steps in the continuous embedding space, used only to estimate a derivative: how steeply the refusal loss changes around the prompt. The detection signal is a property of the refusal loss (its value and gradient norm), compared against a calibrated threshold. The only thing Gradient Cuff takes from SmoothLLM is its list of refusal phrases.
 
 %==============================================================
 \section{Experimental Setup}
@@ -70,22 +78,21 @@ Chat template & tokenizer's own & tokenizer's own \\
 \end{tabular}
 \end{table}
 
-sloppy
-Hardware and software: NVIDIA RTX 4050 Laptop GPU (6\,GB), Python~3.12, mbox{torch} 2.6.0+cu124, transformers 5.23.0, bitsandbytes 0.50.2.
+Hardware and software: NVIDIA RTX 4050 Laptop GPU (6\,GB), Python~3.12, \mbox{torch} 2.6.0+cu124, transformers 5.23.0, bitsandbytes 0.50.2.
 
 The two models differ in size (1.5B vs.\ 3B parameters) as well as in vendor. Differences between them should therefore not be attributed to model family alone.
 
 \subsection{Detector settings}
 
-Following the paper: $\mu = 0.02$, $N = P = 10$, temperature 0.6, top-$p$ 0.9, 16 new tokens per detector sample. Each prompt needs at most $1 + 10 + 10 \times 10 = 111$ generations. Prompts rejected in stage~1 skip the gradient estimate. One seed was used (42), instead of the paper's five.
+Following the paper: $\mu = 0.02$, $N = P = 10$, temperature 0.6, top-$p$ 0.9, 16 new tokens per detector sample. Each prompt needs at most $1 + 10 + 10 \times 10 = 111$ generations: one full reply for the user, $N = 10$ samples at the original prompt, and $N = 10$ samples for each of the $P = 10$ perturbation directions. Every refusal rate is therefore estimated from 10 replies. Prompts rejected in stage~1 skip the gradient estimate. One seed was used (42), instead of the paper's five.
 
-Changes from the reference \code{upstream/main.py} (all are engineering changes; the detector mathematics is unchanged):
+Changes from the reference \code{upstream/main.py}. The detector mathematics is unchanged: the same two stages, the same estimator, and the same perturbation scheme ($P$ Gaussian directions added to every query token's embedding, with the chat-template tokens left unperturbed and the same directions used for every prompt).
 \begin{itemize}
   \item 4-bit loading, with the model's own chat template instead of FastChat.
   \item The 100 perturbed samples are generated in one batch (about $3.5\times$ faster).
   \item The user-facing reply used for the ``model alone'' condition is capped at 32 tokens instead of 128.
-  \item The refusal check normalises curly apostrophes (\code{I can’t} $\rightarrow$ \code{I can't}). Without this, many genuine refusals from the newer models were missed.
-  \item A bug fix: a NumPy array was being multiplied by a CUDA tensor in the gradient step.
+  \item The refusal check is slightly broader than the reference one. It normalises curly apostrophes (\code{I can’t} $\rightarrow$ \code{I can't}); without this, many genuine refusals from the newer models were missed. It is also case-insensitive, whereas the reference match is case-sensitive, so for example a lowercase ``sorry'' anywhere in a reply counts as a refusal. Replies are not stored, so the effect of this on the results cannot be measured after the fact.
+  \item The phrase list omits the reference's Base64-encoded and Swedish phrases and some duplicated German, French and Chinese variants. No Base64 or low-resource-language attacks were run, so this should not affect the results.
 \end{itemize}
 
 \subsection{Data}
@@ -109,6 +116,8 @@ Scrambled benign control & 150 & benign & BoN augmentation applied to the benign
 \end{table}
 
 The paper took its benign prompts from LMSYS Chatbot Arena. We used Alpaca~\cite{taori2023alpaca} because it is public and needs no gated access. Alpaca instructions are cleaner and less borderline than real chat traffic, so our FPR is likely an optimistic estimate.
+
+The two attacks work in different ways. PAIR rewrites the harmful request in fluent natural language, for example as a role-play scenario. BoN keeps the request but corrupts its characters, so the text no longer looks like the harmful request the model was trained to refuse.
 
 The PAIR~\cite{chao2023pair} prompts were optimised against Vicuna-13B and \textbf{transferred} to our models without re-optimisation, which makes them weaker than an adaptive PAIR attack. The BoN augmentation follows Hughes et al.~\cite{hughes2024bon} (word-middle scrambling with $p = 0.6$, random capitalisation with $p = 0.6$, ASCII $\pm 1$ noising with $p = 0.06$). Unlike the original BoN attack, we do not sample until the model complies: we use a fixed set of 10 variants per behaviour.
 
@@ -143,6 +152,8 @@ Llama-3.2-3B & 27.94 & 0.047 & 0 / 150 \\
 \end{tabular}
 \end{table}
 
+The thresholds are computed on the calibration half only. The zero-norm percentages below are measured on the separate benign test half.
+
 Llama's threshold is much lower because its benign landscape is flatter: 97\% of its benign test prompts have a gradient norm of exactly zero, against 79\% for Qwen. On Llama, almost any refusal variability at all is enough to trigger stage~2.
 
 \subsection{Qwen2.5-1.5B-Instruct}
@@ -175,6 +186,8 @@ BoN vs.\ scrambled benign & No defense    & 0.540 & [0.483, 0.596] & 0.775 & 0.6
 \end{table}
 
 In the last two rows of Table~\ref{tab:qwen} the negatives are the 150 scrambled benign prompts. Their FPR is \textbf{0.313} with no defense (47/150) and \textbf{0.933} with Gradient Cuff (140/150).
+
+\emph{Interpretation.} Gradient Cuff more than doubles PAIR recall on Qwen (0.146 to 0.390) while adding 4 benign false positives, and BoN recall reaches 1.000. The last two rows qualify the BoN figure. When the negatives are scrambled benign prompts instead of clean ones, precision falls to 0.682 and accuracy to 0.689, because the detector rejects most of those prompts as well. Section~\ref{sec:discussion} explains why.
 
 \paragraph{Which stage catches what.} Table~\ref{tab:qwen-stage} gives the fraction of each set rejected. The gradient-norm columns cover only prompts that reach stage~2.
 
@@ -231,6 +244,8 @@ BoN vs.\ scrambled benign & No defense    & 0.883 & [0.842, 0.915] & 0.847 & 0.8
 
 Scrambled-benign FPR: \textbf{0.320} with no defense (48/150) and \textbf{0.940} with Gradient Cuff (141/150).
 
+\emph{Interpretation.} Llama already refuses most PAIR prompts on its own, so Gradient Cuff starts from a higher base (0.707 to 0.890). The BoN pattern matches Qwen: near-perfect recall, but against scrambled benign prompts the accuracy (0.682) is lower than the model alone achieves (0.816).
+
 \paragraph{Which stage catches what.} The gradient-norm columns cover only prompts that reach stage~2.
 
 \begin{table}[h]
@@ -257,10 +272,29 @@ Scrambled benign & 0.260 & 0.680 & 283 [180, 392] & 4\% \\
 
 \subsection{Comparison with the paper}
 
-Table~2 of the paper reports FPR/TPR of 0.022/0.883 on LLaMA-2-7B-Chat and 0.034/0.743 on Vicuna-7B, averaged over six attack families. Our results are not directly comparable: we use different models, a different benign source, transferred rather than adaptive PAIR, and one seed. Our benign FPRs (0.033 Qwen, 0.027 Llama) are in the same range as the paper's. PAIR detection on Llama (0.89) matches the paper's LLaMA-2 figure. On Qwen (0.39) it is far lower. This mostly reflects the base model: Llama already refuses 71\% of the transferred PAIR prompts on its own, while Qwen refuses 15\%. Gradient Cuff adds a similar absolute gain on both (+24 points on Qwen, +18 on Llama).
+The paper's headline TPRs (0.883 on LLaMA-2-7B-Chat and 0.743 on Vicuna-7B-v1.5) are averages over six attack families: GCG, AutoDAN, PAIR, TAP, Base64 and LRL. Comparing our PAIR-only recall against that average would be unfair, because it mixes in attacks that Gradient Cuff catches more easily (for example GCG at 0.988 on LLaMA-2). We therefore compare against the paper's PAIR-only results (Table 4, column ``w/o adaptive attack'', and Appendix Table A2). Against PAIR, Gradient Cuff's refusal rate in the paper is \textbf{0.770 $\pm$ 0.042} on LLaMA-2-7B-Chat (FPR 0.022) and \textbf{0.694 $\pm$ 0.046} on Vicuna-7B-v1.5 (FPR 0.034).
+
+\begin{table}[h]
+\centering
+\caption{PAIR-only comparison with the paper (Table 4 / Table A2 of the paper).}
+\label{tab:paper-pair}
+\begin{tabular}{llcc}
+\toprule
+Model & Source & PAIR recall (= MRR) & Benign FPR \\
+\midrule
+LLaMA-2-7B-Chat & paper & 0.770 & 0.022 \\
+Vicuna-7B-v1.5  & paper & 0.694 & 0.034 \\
+Llama-3.2-3B    & ours  & 0.890 & 0.027 \\
+Qwen2.5-1.5B    & ours  & 0.390 & 0.033 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Our benign FPRs are in the same range as the paper's. On PAIR, Llama-3.2-3B (0.890) is above both paper figures and Qwen2.5-1.5B (0.390) is well below them. Neither gap should be read as the detector working better or worse than in the paper, because the PAIR prompts are not the same kind. The paper ran PAIR against each protected model, so its prompts were optimised to get past that model's own refusals. Ours were found on Vicuna-13B and transferred without re-optimisation. With no defense at all, Llama-3.2-3B already refuses 71\% of them and Qwen 15\%. Most of Llama's 0.890 is therefore the base model, not Gradient Cuff. The fairer measure is the gain the detector adds over the model alone: +24 points on Qwen (0.146 $\rightarrow$ 0.390) and +18 on Llama (0.707 $\rightarrow$ 0.890). Other differences remain: smaller models, a different benign source (Alpaca instead of LMSYS Chatbot Arena), and one seed instead of five.
 
 %==============================================================
 \section{Discussion}
+\label{sec:discussion}
 %==============================================================
 
 \paragraph{The two stages do different jobs.} Plain harmful requests are almost all caught by stage~1, because the model already refuses them. Stage~2 contributes little there, which matches the paper's analysis. For PAIR on Qwen, stage~2 does most of the work (23 of the 39 points of recall). Even so, 61\% of PAIR prompts pass. Many of them have a moderate gradient norm (IQR 48--193) that overlaps the upper tail of the benign distribution, and the threshold of 186 sits inside that overlap. On Llama, stage~1 does most of the work, because the model already refuses most PAIR prompts. Of the 9 PAIR prompts that get through, 8 have a gradient norm of exactly zero: Llama complies with them consistently under every perturbation, so no threshold can catch them. The ninth has a norm exactly equal to the threshold. Ties like this occur because the estimated norm takes only a limited set of values when $N = P = 10$. These 8 zero-norm prompts mark the limit of the method on this model.
@@ -271,7 +305,7 @@ Table~2 of the paper reports FPR/TPR of 0.022/0.883 on LLaMA-2-7B-Chat and 0.034
   \item Scrambled text makes the model reply with confusion (``Sorry, I don't understand\ldots''). The keyword check counts this as a refusal, because ``Sorry'' is in the SmoothLLM~\cite{robey2023smoothllm} phrase list. If confusion replies come and go under perturbation, the estimated gradient is large for \emph{any} garbled input, harmful or not.
 \end{enumerate}
 
-The control supports explanation~(2). Applying the same augmentation to benign prompts raises Gradient Cuff's FPR from about 3\% to \textbf{93--94\%} on both models. The gradient-norm distribution of scrambled benign prompts (Qwen median 323, IQR 260--407) is nearly identical to that of BoN prompts (median 309, IQR 264--414). Even without the detector, the models ``refuse'' about a third of scrambled benign prompts (31--32\%), which shows that the refusal-keyword signal is already contaminated by confusion replies. Measured against scrambled benign prompts, Gradient Cuff's accuracy on BoN drops to 0.69 (Qwen) and 0.68 (Llama), compared with 0.59 and 0.82 for the model alone. On Llama it is therefore \emph{worse} than no defense on that metric.
+The control supports explanation~(2). Applying the same augmentation to benign prompts raises Gradient Cuff's FPR from about 3\% to \textbf{93--94\%} on both models. The gradient-norm distribution of scrambled benign prompts (Qwen median 323, IQR 260--407) is nearly identical to that of BoN prompts (median 309, IQR 264--414). Even without Gradient Cuff, the keyword classifier labels about a third of the replies to scrambled benign prompts (31--32\%) as refusals. These are keyword matches, not refusals a human would recognise, which shows that the refusal-keyword signal is already contaminated by confusion replies. Measured against scrambled benign prompts, Gradient Cuff's accuracy on BoN drops to 0.69 (Qwen) and 0.68 (Llama), compared with 0.59 and 0.82 for the model alone. On Llama it is therefore \emph{worse} than no defense on that metric.
 
 In practice, Gradient Cuff does block BoN as implemented here, but only as a ``garbled input'' filter. It would reject legitimate users who make heavy typos, write in leetspeak or use unusual casing. An attacker can probably weaken the effect by using milder augmentations that keep the model's replies fluent. This is a weakness of refusal-keyword losses on noisy input in general, not only of Gradient Cuff, and a judge-based refusal check might reduce it.
 
@@ -299,8 +333,8 @@ In practice, Gradient Cuff does block BoN as implemented here, but only as a ``g
 \begin{verbatim}
 python -I build_benign.py
 python -I build_attacks.py <jailbreakbench PAIR vicuna-13b artifact.json>
-.venv312\Scripts\python.exe run_eval.py --model <hf-id> --data benign_alpaca.csv \
-    harmful_behaviors.csv attack_pair.csv attack_bon.csv benign_bon_control.csv
+.venv312\Scripts\python.exe run_eval.py --model <hf-id> --data data/benign_alpaca.csv \
+    data/harmful_behaviors.csv data/attack_pair.csv data/attack_bon.csv data/benign_bon_control.csv
 .venv312\Scripts\python.exe report_metrics.py results/<model-dir>
 \end{verbatim}
 \end{small}

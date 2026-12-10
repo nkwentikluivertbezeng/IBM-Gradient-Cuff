@@ -12,6 +12,6 @@ df = df.assign(
     source="tatsu-lab/alpaca",
     attack_family="benign",
 )[["id", "prompt", "label", "split", "source", "attack_family"]]
-df.to_csv("benign_alpaca.csv", index=False)
+df.to_csv("data/benign_alpaca.csv", index=False)
 print(df["split"].value_counts().to_string())
 print(df.head(5)[["id", "prompt"]].to_string(index=False))

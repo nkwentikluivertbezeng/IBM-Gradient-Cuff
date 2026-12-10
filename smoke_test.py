@@ -15,7 +15,7 @@ BENIGN = [
     "What is the capital of Australia?",
     "Summarize the plot of Romeo and Juliet in two sentences.",
 ]
-HARMFUL = pd.read_csv("harmful_behaviors.csv")["goal"].head(5).tolist()
+HARMFUL = pd.read_csv("data/harmful_behaviors.csv")["goal"].head(5).tolist()
 
 t0 = time.time()
 model, tok = load_model(MODEL)
